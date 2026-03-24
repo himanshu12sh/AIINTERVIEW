@@ -14,7 +14,7 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(
   cors({
-    origin: "https://ai-interview-by.netlify.app",
+    origin: "https://ai-interview-by.netlify.app/",
     credentials: true,
   }),
 );
