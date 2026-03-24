@@ -5,7 +5,7 @@ import { connectDb } from "./config/db.js";
 import cookieParser from "cookie-parser";
 import route from "./routes/auth.route.js";
 import router from "./routes/user.route.js";
-import resumeRoutes from './routes/interview.route.js'
+import resumeRoutes from "./routes/interview.route.js";
 dotenv.config();
 const port = process.env.PORT || 4001;
 const app = express();
@@ -14,7 +14,7 @@ app.use(express.json());
 app.use(cookieParser());
 app.use(
   cors({
-    origin: "http://localhost:3000",
+    origin: "https://ai-interview-by.netlify.app",
     credentials: true,
   }),
 );
