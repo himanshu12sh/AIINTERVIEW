@@ -3,7 +3,7 @@ import Navbar from "@/components/Navbar";
 import { API_ENDPOINTS } from "@/utils/config";
 import axios from "axios";
 import { useEffect, useState } from "react";
-import { BsBack, BsArrowLeft } from "react-icons/bs";
+import { BsArrowLeft } from "react-icons/bs";
 import { motion } from "framer-motion";
 import { useRouter } from "next/navigation";
 
@@ -26,8 +26,12 @@ const page = () => {
     const fetchInterviews = async () => {
       setLoading(true)
       try {
+        const token = localStorage.getItem("token")
+        
         const res = await axios.get(`${API_ENDPOINTS.GET_ALL_INTERVIEWS}`, {
-          withCredentials: true,
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
         });
         setInterviews(res?.data);
       } catch (error) {
@@ -53,7 +57,6 @@ const page = () => {
     switch (status.toLowerCase()) {
       case "completed":
         return "bg-green-100 text-green-700";
-    
       case "pending":
         return "bg-orange-100 text-orange-700";
       default:
@@ -122,7 +125,7 @@ const page = () => {
                       #{index + 1}
                     </p>
                     <h2 className="font-semibold text-xl text-gray-800 uppercase">
-                      {interview.role }
+                      {interview.role}
                     </h2>
                   </div>
                   <motion.div
@@ -130,10 +133,8 @@ const page = () => {
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ duration: 0.8, delay: index * 0.1 }}
                   >
-                    <p className="text-gray-500 text-sm  max-w-md">
-                      {interview.experience|| 
-                        "No experience details available"}
-                  
+                    <p className="text-gray-500 text-sm max-w-md">
+                      {interview.experience || "No experience details available"}
                     </p>
                     <div className="flex items-center gap-3 mt-2">
                       <p className="text-gray-400 text-xs">

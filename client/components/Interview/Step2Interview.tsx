@@ -35,6 +35,7 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
   const recognitionRef = useRef<any>(null);
   const isPlayingRef = useRef(false);      
   const hasStartedRef = useRef(false);    
+  const shouldStartRecognition = useRef(false);
 
   const currentQuestion = questions[currentIndex];
   const totalQuestions = questions.length;
@@ -66,35 +67,72 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     window.speechSynthesis.onvoiceschanged = loadVoices;
   }, []);
 
-  // Speech Recognition
+  // Speech Recognition Setup
   useEffect(() => {
     const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) { return; }
+    if (!SR) {
+      console.error("Speech recognition not supported");
+      return;
+    }
 
     const recognition = new SR();
     recognition.lang = "en-US";
     recognition.continuous = true;
-    recognition.interimResults = false; 
+    recognition.interimResults = true; // Changed to true for better real-time feedback
+    recognition.maxAlternatives = 1;
 
     recognition.onresult = (event: any) => {
       let finalTranscript = "";
+      let interimTranscript = "";
+
       for (let i = event.resultIndex; i < event.results.length; i++) {
+        const transcript = event.results[i][0].transcript;
         if (event.results[i].isFinal) {
-          finalTranscript += event.results[i][0].transcript + " ";
+          finalTranscript += transcript + " ";
+        } else {
+          interimTranscript += transcript;
         }
       }
+
       if (finalTranscript) {
-        setAnswer((prev) => prev + finalTranscript);
+        setAnswer((prev) => {
+          // Remove any previous interim text if needed
+          return prev + finalTranscript;
+        });
       }
     };
 
     recognition.onerror = (event: any) => {
-      if (event.error === "no-speech" || event.error === "aborted") return;
+      console.error("Speech recognition error:", event.error);
+      if (event.error === "no-speech") {
+        console.log("No speech detected");
+      } else if (event.error === "audio-capture") {
+        console.error("No microphone found");
+        alert("Please allow microphone access to use voice input");
+      } else if (event.error === "not-allowed") {
+        console.error("Microphone access denied");
+        alert("Microphone access denied. Please allow microphone access in your browser settings");
+      }
       setIsRecording(false);
     };
 
+    recognition.onstart = () => {
+      console.log("Speech recognition started");
+      setIsRecording(true);
+    };
+
     recognition.onend = () => {
+      console.log("Speech recognition ended");
       setIsRecording(false);
+      
+      // Restart if still should be recording
+      if (shouldStartRecognition.current && !isAiPlaying && !showFeedback) {
+        try {
+          recognition.start();
+        } catch (e) {
+          console.error("Error restarting recognition:", e);
+        }
+      }
     };
 
     recognitionRef.current = recognition;
@@ -168,7 +206,7 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     if (!selectedVoice) return;
     if (isPlayingRef.current) return;
     if (hasStartedRef.current && isIntroPhase) return;
-    if (showFeedback) return; // Don't speak while showing feedback
+    if (showFeedback) return;
 
     const runInterview = async () => {
       hasStartedRef.current = true;
@@ -198,22 +236,31 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
   // Auto start/stop mic when AI speaking state changes
   useEffect(() => {
     if (!recognitionRef.current || isIntroPhase) return;
-    if (showFeedback) return; // Don't start mic when showing feedback
+    if (showFeedback) {
+      shouldStartRecognition.current = false;
+      return;
+    }
 
     if (isAiPlaying) {
+      shouldStartRecognition.current = false;
       if (isRecording) {
         recognitionRef.current.stop();
         setIsRecording(false);
       }
     } else {
+      shouldStartRecognition.current = true;
       setAnswer("");
-      try {
-        recognitionRef.current.start();
-        setIsRecording(true);
-      } catch (e) {
-      }
+      // Small delay before starting recognition
+      setTimeout(() => {
+        try {
+          recognitionRef.current.start();
+          setIsRecording(true);
+        } catch (e) {
+          console.error("Error starting recognition:", e);
+        }
+      }, 500);
     }
-  }, [isAiPlaying, showFeedback]);
+  }, [isAiPlaying, showFeedback, isIntroPhase]);
 
   // Timer
   useEffect(() => {
@@ -252,11 +299,13 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     return () => {
       if (timerRef.current) clearInterval(timerRef.current);
       window.speechSynthesis.cancel();
+      shouldStartRecognition.current = false;
       recognitionRef.current?.stop();
     };
   }, []);
 
   const stopMic = () => {
+    shouldStartRecognition.current = false;
     if (recognitionRef.current && isRecording) {
       recognitionRef.current.stop();
       setIsRecording(false);
@@ -271,6 +320,7 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     if (isRecording) {
       stopMic();
     } else {
+      shouldStartRecognition.current = true;
       try {
         recognitionRef.current.start();
         setIsRecording(true);
@@ -293,6 +343,7 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     
     try {
       const timeTaken = Number(currentQuestion?.timeLimit) - timeLeft;
+      const token = localStorage.getItem("token");
       
       const res = await axios.post(
         `${API_ENDPOINTS.SUBMIT_INTERVIEW}`,
@@ -302,14 +353,18 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
           answer: answer.trim() || "No answer provided",
           timeTaken: timeTaken
         },
-        { withCredentials: true }
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          }
+        }
       );
 
       const feedbackText = res.data.feedback;
       setFeedback(feedbackText);
       setShowFeedback(true);
       
-      // Store answer with feedback
       setAnswers(prev => [...prev, {
         question: currentQuestion.question,
         answer: answer.trim() || "No answer provided",
@@ -317,7 +372,6 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
         timeTaken: timeTaken
       }]);
       
-      // Speak the feedback
       await speakText(feedbackText);
       
       setIsSubmitting(false);
@@ -337,10 +391,6 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     
     if (currentIndex + 1 < totalQuestions) {
       setCurrentIndex(prev => prev + 1);
-      // Reset timer will happen in useEffect
-    } else {
-      // This is the last question, show finish button instead of next
-      // Don't auto finish - wait for user to click finish
     }
   };
 
@@ -350,13 +400,19 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
     
     try {
       stopMic();
-      
       window.speechSynthesis.cancel();
+      
+      const token = localStorage.getItem("token");
       
       const res = await axios.post(
         `${API_ENDPOINTS.FINISH_INTERVIEW}`,
         { interviewId },
-        { withCredentials: true }
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json'
+          }
+        }
       );
       onFinish(res.data);
     } catch (error) {
@@ -366,12 +422,12 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
   };
 
   return (
-    <div className="flex justify-center items-center min-h-screen p-4 sm:p-6 bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden">
+    <div className="flex justify-center items-center min-h-screen p-4 sm:p-6 bg-gradient-to-br from-blue-50 via-white to-purple-50 overflow-hidden">
       <div className="bg-white w-full max-w-[85vw] min-h-[85vh] rounded-3xl shadow-2xl border border-gray-200 flex flex-col lg:flex-row overflow-hidden">
 
         {/* Left Panel */}
-        <div className="w-full lg:w-[40%] bg-gradient-to-br from-slate-50 to-gray-50 flex flex-col items-center p-6 space-y-4 border-r border-gray-200">
-          <div className="w-full max-w-md rounded-2xl shadow-xl overflow-hidden bg-black/5">
+        <div className="w-full lg:w-[40%] bg-gradient-to-br from-gray-50 to-slate-100 flex flex-col items-center p-6 space-y-4 border-r border-gray-200">
+          <div className="w-full max-w-md rounded-2xl shadow-xl overflow-hidden bg-gray-100">
             <video
               src={videoSource}
               key={videoSource}
@@ -384,18 +440,18 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
           </div>
 
           {subtitle && (
-            <div className="w-full max-w-md bg-gray-50 border border-gray-300 rounded-xl p-4 shadow-sm">
+            <div className="w-full max-w-md bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
               <p className="text-emerald-600 text-sm font-medium text-center leading-relaxed">
                 {subtitle}
               </p>
             </div>
           )}
 
-          <div className="w-full max-w-md bg-white shadow-lg p-5 rounded-xl">
+          <div className="w-full max-w-md bg-white shadow-lg p-5 rounded-xl border border-gray-200">
             <div className="flex items-center justify-between">
-              <p className="text-gray-600 text-sm font-medium">Interview Status</p>
+              <p className="text-gray-700 text-sm font-semibold">Interview Status</p>
               {isAiPlaying && (
-                <p className="text-sm font-bold bg-gradient-to-r from-emerald-500 to-teal-500 bg-clip-text text-transparent animate-pulse">
+                <p className="text-sm font-bold text-emerald-600 animate-pulse">
                   AI Speaking...
                 </p>
               )}
@@ -419,12 +475,12 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
             <div className="flex items-center justify-between">
               <div className="flex flex-col items-center">
                 <p className="text-3xl font-bold text-emerald-500">{currentIndex + 1}</p>
-                <p className="text-xs text-gray-500">Current Question</p>
+                <p className="text-xs text-gray-500 font-medium">Current Question</p>
               </div>
               <div className="h-8 w-px bg-gray-200" />
               <div className="flex flex-col items-center">
                 <p className="text-3xl font-bold text-emerald-500">{totalQuestions}</p>
-                <p className="text-xs text-gray-500">Total Questions</p>
+                <p className="text-xs text-gray-500 font-medium">Total Questions</p>
               </div>
             </div>
           </div>
@@ -445,9 +501,9 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3 }}
-            className="w-full bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 p-6 rounded-2xl shadow-sm"
+            className="w-full bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-200 p-6 rounded-2xl shadow-sm"
           >
-            <p className="text-gray-500 text-sm mb-2">
+            <p className="text-gray-500 text-sm mb-2 font-medium">
               Question {currentIndex + 1} of {totalQuestions}
             </p>
             <p className="text-xl font-semibold text-gray-800 leading-relaxed">
@@ -459,15 +515,14 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
           <div className="w-full flex-1 flex flex-col bg-gray-50 border border-gray-200 rounded-2xl p-5 shadow-sm">
             
             {!showFeedback ? (
-              // Answer Input Section
               <>
-                <p className="text-gray-500 text-sm mb-3 font-medium">Your Answer</p>
+                <p className="text-gray-700 text-sm mb-3 font-semibold">Your Answer</p>
                 <textarea
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
                   placeholder={isAiPlaying ? "Wait for AI to finish..." : "Speak or type your answer..."}
                   disabled={isAiPlaying}
-                  className="w-full flex-1 min-h-[140px] p-4 bg-white border border-gray-300 rounded-xl text-gray-700 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none disabled:bg-gray-100 disabled:cursor-not-allowed"
+                  className="w-full flex-1 min-h-[140px] p-4 bg-white border-2 border-gray-200 rounded-xl text-gray-800 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent resize-none disabled:bg-gray-50 disabled:cursor-not-allowed"
                 />
 
                 <div className="flex items-center justify-between mt-4 gap-3">
@@ -476,7 +531,7 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
                     whileTap={{ scale: 0.95 }}
                     onClick={toggleMic}
                     disabled={isAiPlaying}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
                       isRecording
                         ? "bg-red-500 text-white shadow-lg shadow-red-200"
                         : "bg-gray-100 text-gray-700 hover:bg-gray-200 border border-gray-300"
@@ -508,13 +563,12 @@ const Step2Interview = ({ interviewData, onFinish }: Props) => {
                 </div>
               </>
             ) : (
-              // Feedback Section
               <>
                 <div className="flex items-center gap-2 mb-3">
                   <FaCheck className="text-emerald-500" />
-                  <p className="text-gray-500 text-sm font-medium">AI Feedback</p>
+                  <p className="text-gray-700 text-sm font-semibold">AI Feedback</p>
                 </div>
-                <div className="w-full flex-1 bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 rounded-xl p-4">
+                <div className="w-full flex-1 bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-200 rounded-xl p-4">
                   <p className="text-gray-700 leading-relaxed">{feedback}</p>
                 </div>
                 

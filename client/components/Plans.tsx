@@ -1,5 +1,7 @@
 "use client";
 
+import { API_ENDPOINTS } from "@/utils/config";
+import axios from "axios";
 import { motion } from "framer-motion";
 import { useState } from "react";
 import { FaCheck, FaStar, FaRocket, FaCrown } from "react-icons/fa";
@@ -16,6 +18,7 @@ interface Plan {
   badge?: string;
   price: number;
   currency: string;
+  credits: number;
   description: string;
   features: Feature[];
   popular?: boolean;
@@ -30,6 +33,7 @@ const pricingPlans: Plan[] = [
     name: "Free",
     price: 0,
     currency: "USD",
+    credits: 0,
     description: "Perfect for trying out the platform",
     icon: FaStar,
     buttonText: "Current Plan",
@@ -39,19 +43,14 @@ const pricingPlans: Plan[] = [
       { name: "Basic Question Bank", included: true, limit: "50+ questions" },
       { name: "Interview Duration", included: true, limit: "Up to 15 mins" },
       { name: "Basic Performance Analytics", included: true },
-      { name: "Resume Analysis", included: true, limit: "1 resume" },
-      { name: "Voice Recognition", included: true, limit: "Basic" },
-      { name: "Detailed Feedback", included: false },
-      { name: "Custom Questions", included: false },
-      { name: "Export Reports", included: false },
-      { name: "Priority Support", included: false }
-    ]
+    ],
   },
   {
     id: "basic",
     name: "Basic",
     price: 29,
     currency: "USD",
+    credits: 100,
     description: "Great for serious job seekers",
     icon: FaRocket,
     buttonText: "Upgrade to Basic",
@@ -61,20 +60,15 @@ const pricingPlans: Plan[] = [
       { name: "Premium Question Bank", included: true, limit: "200+ questions" },
       { name: "Interview Duration", included: true, limit: "Up to 30 mins" },
       { name: "Advanced Performance Analytics", included: true },
-      { name: "Resume Analysis", included: true, limit: "Unlimited" },
-      { name: "Voice Recognition", included: true, limit: "Advanced" },
-      { name: "Detailed Feedback", included: true },
-      { name: "Custom Questions", included: false },
-      { name: "Export Reports", included: true, limit: "PDF format" },
-      { name: "Priority Support", included: false }
-    ]
+    ],
   },
   {
     id: "premium",
     name: "Premium",
     badge: "Most Popular",
     price: 79,
-    currency: "USD",
+    currency: "INR",
+    credits: 500,
     description: "For professionals who want the best",
     icon: FaCrown,
     popular: true,
@@ -85,48 +79,61 @@ const pricingPlans: Plan[] = [
       { name: "Complete Question Bank", included: true, limit: "500+ questions" },
       { name: "Interview Duration", included: true, limit: "Up to 60 mins" },
       { name: "Advanced Performance Analytics", included: true, limit: "Full insights" },
-      { name: "Resume Analysis", included: true, limit: "Unlimited" },
-      { name: "Voice Recognition", included: true, limit: "Advanced + real-time" },
-      { name: "Detailed Feedback", included: true },
-      { name: "Custom Questions", included: true, limit: "Create your own" },
-      { name: "Export Reports", included: true, limit: "PDF, Excel, CSV" },
-      { name: "Priority Support", included: true, limit: "24/7" }
-    ]
-  }
+    ],
+  },
 ];
 
 interface PlansProps {
   onSelectPlan?: (planId: string) => void;
 }
 
+declare global {
+  interface Window {
+    Razorpay: any;
+  }
+}
+
+const loadRazorpayScript = (): Promise<boolean> =>
+  new Promise((resolve) => {
+    if (document.getElementById("razorpay-sdk")) {
+      resolve(true);
+      return;
+    }
+    const script = document.createElement("script");
+    script.id = "razorpay-sdk";
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.onload = () => resolve(true);
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+
 const Plans = ({ onSelectPlan }: PlansProps) => {
   const [selectedPlan, setSelectedPlan] = useState<string>("free");
+  const [loading, setLoading] = useState<boolean>(false);
+  const [loadingPlanId, setLoadingPlanId] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
   const handleSelectPlan = (planId: string) => {
-    // Don't allow selecting free plan if another plan is selected
     if (planId === "free" && selectedPlan !== "free") {
       return;
     }
     setSelectedPlan(planId);
-    if (onSelectPlan) {
-      onSelectPlan(planId);
-    }
+    onSelectPlan?.(planId);
   };
 
   const getButtonStyles = (variant: string, planId: string) => {
-    // If this is the selected plan, show different style
     if (selectedPlan === planId) {
       if (planId === "free") {
         return "bg-gray-100 text-gray-500 cursor-default border border-gray-200";
       }
       return "bg-emerald-500 text-white shadow-md cursor-default";
     }
-    
-    // If trying to select free but already on another plan, disable
+
     if (planId === "free" && selectedPlan !== "free") {
       return "bg-gray-100 text-gray-300 cursor-not-allowed border border-gray-200";
     }
-    
+
     switch (variant) {
       case "primary":
         return "bg-gradient-to-r from-emerald-500 to-teal-500 text-white hover:shadow-lg";
@@ -139,16 +146,189 @@ const Plans = ({ onSelectPlan }: PlansProps) => {
     }
   };
 
-  const getButtonText = (plan: Plan) => {
-    if (selectedPlan === plan.id) {
-      if (plan.id === "free") return "Current Plan";
-      if (plan.id === "basic") return "Current Plan";
-      if (plan.id === "premium") return "Current Plan";
+  const handlePayment = async (plan: Plan) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+
+    if (plan.price === 0) {
+      handleSelectPlan(plan.id);
+      return;
     }
+
+    try {
+      setLoading(true);
+      setLoadingPlanId(plan.id);
+
+      // Check if user is logged in
+      const token = localStorage.getItem("token");
+      if (!token) {
+        setErrorMsg("Please login to purchase a plan.");
+        setLoading(false);
+        setLoadingPlanId(null);
+        return;
+      }
+
+      // Get Razorpay key from environment variable
+      const razorpayKeyId = process.env.NEXT_PUBLIC_RAZORPAY_API_KEY;
+      console.log("Razorpay Key from env:", razorpayKeyId);
+      
+      console.log("Razorpay Key from env:", razorpayKeyId);
+
+      if (!razorpayKeyId) {
+        console.error("Razorpay key is not configured in frontend env");
+        setErrorMsg("Razorpay key is not configured. Please check your .env.local file.");
+        setLoading(false);
+        setLoadingPlanId(null);
+        return;
+      }
+
+      // Load Razorpay script
+      const scriptLoaded = await loadRazorpayScript();
+      if (!scriptLoaded) {
+        setErrorMsg("Failed to load the payment gateway. Check your connection and try again.");
+        setLoading(false);
+        setLoadingPlanId(null);
+        return;
+      }
+
+
+      const { data } = await axios.post(
+        API_ENDPOINTS.CREATE_PAYMENT_ORDER,
+        {
+          planId: plan.id,
+          amount: plan.price,
+          credits: plan.credits,
+        },
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+        }
+      );
+
+      console.log("Order creation response:", data);
+
+      if (!data?.success || !data?.order) {
+        setErrorMsg(data?.message || "Could not start the payment. Please try again.");
+        setLoading(false);
+        setLoadingPlanId(null);
+        return;
+      }
+
+      const order = data.order;
+
+      const options = {
+        key: razorpayKeyId,
+        amount: order.amount,
+        currency:  "INR",
+        name: "Interview IQ",
+        description: `${plan.name} - ${plan.credits} Credits`,
+        order_id: order.id,
+        handler: async (response: {
+          razorpay_order_id: string;
+          razorpay_payment_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            console.log("Payment successful, verifying...", response);
+
+            const verifyRes = await axios.post(
+              API_ENDPOINTS.VERIFY_PAYMENT,
+              {
+                razorpay_order_id: response.razorpay_order_id,
+                razorpay_payment_id: response.razorpay_payment_id,
+                razorpay_signature: response.razorpay_signature,
+              },
+              {
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                  'Content-Type': 'application/json',
+                },
+              }
+            );
+
+            if (verifyRes.data?.success) {
+              setSelectedPlan(plan.id);
+              setSuccessMsg(`Payment successful! ${plan.credits} credits added to your account.`);
+              onSelectPlan?.(plan.id);
+
+              if (verifyRes.data?.user) {
+                const existingUser = localStorage.getItem("user");
+                if (existingUser) {
+                  const userData = JSON.parse(existingUser);
+                  userData.user = verifyRes.data.user;
+                  localStorage.setItem("user", JSON.stringify(userData));
+                }
+              }
+            } else {
+              setErrorMsg(
+                verifyRes.data?.message || "We couldn't verify your payment. If you were charged, please contact support."
+              );
+            }
+          } catch (err: any) {
+            console.error("Verification error:", err);
+            if (err.response?.status === 401) {
+              setErrorMsg("Your session has expired. Please login again.");
+            } else {
+              setErrorMsg(
+                err.response?.data?.message || "We couldn't verify your payment. If you were charged, please contact support."
+              );
+            }
+          } finally {
+            setLoading(false);
+            setLoadingPlanId(null);
+          }
+        },
+        modal: {
+          ondismiss: () => {
+            console.log("Payment modal dismissed");
+            setLoading(false);
+            setLoadingPlanId(null);
+            setErrorMsg("Payment was cancelled. You can try again whenever you're ready.");
+          },
+        },
+        prefill: {
+          name: data.user?.name || "",
+          email: data.user?.email || "",
+        },
+        theme: {
+          color: "#10b981",
+        },
+      };
+
+      console.log("Razorpay options:", options);
+
+      const rzp = new window.Razorpay(options);
+
+      rzp.on("payment.failed", (response: any) => {
+        console.error("Payment failed:", response.error);
+        setErrorMsg(`Payment failed: ${response.error?.description || "Please try again."}`);
+        setLoading(false);
+        setLoadingPlanId(null);
+      });
+
+      rzp.open();
+    } catch (error: any) {
+      console.error("Error initiating payment:", error);
+      if (error.response?.status === 401) {
+        setErrorMsg("Your session has expired. Please login again to continue.");
+      } else {
+        setErrorMsg(error.response?.data?.message || "Something went wrong while starting the payment.");
+      }
+      setLoading(false);
+      setLoadingPlanId(null);
+    }
+  };
+
+  const getButtonText = (plan: Plan) => {
+    if (loadingPlanId === plan.id) return "Processing...";
+    if (selectedPlan === plan.id) return "Current Plan";
     return plan.buttonText;
   };
 
   const isButtonDisabled = (planId: string) => {
+    if (loading) return true;
     return planId === "free" && selectedPlan !== "free";
   };
 
@@ -172,6 +352,26 @@ const Plans = ({ onSelectPlan }: PlansProps) => {
           </p>
         </motion.div>
 
+        {errorMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="max-w-2xl mx-auto mb-8 rounded-lg border border-red-200 bg-red-50 text-red-600 text-sm px-4 py-3 text-center"
+          >
+            {errorMsg}
+          </motion.div>
+        )}
+
+        {successMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="max-w-2xl mx-auto mb-8 rounded-lg border border-green-200 bg-green-50 text-green-600 text-sm px-4 py-3 text-center"
+          >
+            ✅ {successMsg}
+          </motion.div>
+        )}
+
         {/* Pricing Cards */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
           {pricingPlans.map((plan, index) => {
@@ -193,14 +393,19 @@ const Plans = ({ onSelectPlan }: PlansProps) => {
                     Most Popular
                   </div>
                 )}
-                
+
                 <div className="p-6">
-                  {/* Header */}
                   <div className="flex items-center justify-between mb-4">
-                    <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${
-                      isSelected ? "bg-emerald-500" : "bg-emerald-100"
-                    }`}>
-                      {Icon && <Icon className={`text-xl ${isSelected ? "text-white" : "text-emerald-500"}`} />}
+                    <div
+                      className={`w-12 h-12 rounded-xl flex items-center justify-center ${
+                        isSelected ? "bg-emerald-500" : "bg-emerald-100"
+                      }`}
+                    >
+                      {Icon && (
+                        <Icon
+                          className={`text-xl ${isSelected ? "text-white" : "text-emerald-500"}`}
+                        />
+                      )}
                     </div>
                     {plan.badge && !isSelected && (
                       <span className="text-xs text-emerald-600 bg-emerald-50 px-2 py-1 rounded-full">
@@ -217,26 +422,44 @@ const Plans = ({ onSelectPlan }: PlansProps) => {
                   <h3 className="text-2xl font-bold text-gray-800 mb-2">{plan.name}</h3>
                   <p className="text-gray-500 text-sm mb-4">{plan.description}</p>
 
-                  {/* Price */}
                   <div className="mb-6">
                     {plan.price === 0 ? (
                       <div className="text-3xl font-bold text-gray-800">Free</div>
                     ) : (
                       <div>
                         <span className="text-4xl font-bold text-gray-800">
-                          ${plan.price}
+                          {plan.currency === "INR" ? "₹" : "$"}
+                          {plan.price}
                         </span>
                         <span className="text-gray-500 ml-1">/month</span>
                       </div>
                     )}
                   </div>
 
-                  {/* Features */}
+                  {plan.credits > 0 && (
+                    <div className="mb-4 p-3 bg-emerald-50 rounded-lg">
+                      <div className="flex items-center justify-between">
+                        <span className="text-sm text-gray-600">Credits included:</span>
+                        <span className="text-sm font-semibold text-emerald-600">
+                          {plan.credits} credits
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="space-y-3 mb-6">
                     {plan.features.slice(0, 8).map((feature, idx) => (
                       <div key={idx} className="flex items-start gap-2">
-                        <FaCheck className={`text-sm mt-0.5 ${feature.included ? "text-emerald-500" : "text-gray-300"}`} />
-                        <span className={`text-sm ${feature.included ? "text-gray-600" : "text-gray-400"}`}>
+                        <FaCheck
+                          className={`text-sm mt-0.5 ${
+                            feature.included ? "text-emerald-500" : "text-gray-300"
+                          }`}
+                        />
+                        <span
+                          className={`text-sm ${
+                            feature.included ? "text-gray-600" : "text-gray-400"
+                          }`}
+                        >
                           {feature.name}
                           {feature.limit && (
                             <span className="text-xs text-gray-400 ml-1">({feature.limit})</span>
@@ -244,18 +467,15 @@ const Plans = ({ onSelectPlan }: PlansProps) => {
                         </span>
                       </div>
                     ))}
-                    {plan.features.length > 8 && (
-                      <div className="text-xs text-gray-400 pt-2">
-                        +{plan.features.length - 8} more features
-                      </div>
-                    )}
                   </div>
 
-                  {/* Button */}
                   <button
-                    onClick={() => handleSelectPlan(plan.id)}
+                    onClick={() => handlePayment(plan)}
                     disabled={isButtonDisabled(plan.id)}
-                    className={`w-full py-3 rounded-xl font-semibold transition-all ${getButtonStyles(plan.buttonVariant, plan.id)} disabled:cursor-not-allowed`}
+                    className={`w-full py-3 rounded-xl font-semibold transition-all ${getButtonStyles(
+                      plan.buttonVariant,
+                      plan.id
+                    )} disabled:cursor-not-allowed`}
                   >
                     {getButtonText(plan)}
                   </button>
@@ -274,9 +494,7 @@ const Plans = ({ onSelectPlan }: PlansProps) => {
           <p className="text-gray-500 text-sm">
             All paid plans include a 14-day money-back guarantee. No questions asked.
           </p>
-          <p className="text-gray-400 text-xs mt-2">
-            * Cancel anytime. No hidden fees.
-          </p>
+          <p className="text-gray-400 text-xs mt-2">* Cancel anytime. No hidden fees.</p>
         </motion.div>
       </div>
     </div>

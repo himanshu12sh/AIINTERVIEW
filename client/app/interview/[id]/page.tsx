@@ -8,7 +8,6 @@ import { useEffect, useState } from "react";
 
 const page = () => {
   const { id } = useParams();
-
   const [report, setReport] = useState<any>(null);
 
   useEffect(() => {
@@ -16,9 +15,15 @@ const page = () => {
 
     const fetchReport = async () => {
       try {
+        const token = localStorage.getItem("token")
+        
         const res = await axios.get(
           `${API_ENDPOINTS.GET_PARTICULAR_INTERVIEW}/${id}`,
-          { withCredentials: true }
+          {
+            headers: {
+              Authorization: `Bearer ${token}`
+            }
+          }
         );
 
         setReport(res?.data);
@@ -32,7 +37,7 @@ const page = () => {
 
   if (!report) {
     return (
-      <div className="min-h-screenbg-linear-to-br from-[#dff6ff] via-[#f8fbff] to-[#eef2ff] overflow-hidden flex items-center justify-center">
+      <div className="min-h-screen bg-linear-to-br from-[#dff6ff] via-[#f8fbff] to-[#eef2ff] overflow-hidden flex items-center justify-center">
         <p className="text-3xl font-semibold text-orange-400">
           Loading Interviews.....
         </p>

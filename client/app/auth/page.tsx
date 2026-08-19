@@ -12,33 +12,40 @@ import { setUserData } from "@/redux/userSlice";
 
 const Auth = ({ isModel = false, onSuccess }: { isModel?: boolean, onSuccess?: () => void }) => {
   const dispatch = useDispatch()
-  const handleGoogleAuth=async()=>{
+  
+  const handleGoogleAuth = async () => {
     try {
-      const response=await signInWithPopup(auth,provider)
-      let user=response.user;
-      let name=user.displayName;
-      let email=user.email;
-      let url=API_ENDPOINTS.GOOGLE_AUTH
-      const res= await axios.post(url,{
-        name,email
-      },
-    {withCredentials:true})
-    dispatch(setUserData(res.data))
-     onSuccess?.()     
+      const response = await signInWithPopup(auth, provider)
+      let user = response.user;
+      let name = user.displayName;
+      let email = user.email;
+      let url = API_ENDPOINTS.GOOGLE_AUTH
+      
+      const res = await axios.post(url, {
+        name,
+        email
+      })
+
+      // Store token in localStorage
+      if (res.data.token) {
+        localStorage.setItem("token", res.data.token)
+      }
+
+      dispatch(setUserData(res.data))
+      onSuccess?.()     
     } catch (error) {
-      console.log("Error in Login",error)
+      console.log("Error in Login", error)
     }
   }
+
   return (
-     <div className={!isModel ? "min-h-screen bg-gradient-to-br from-[#dff6ff] via-[#f8fbff] to-[#eef2ff] flex items-center justify-center px-6 py-20" : ""}>
-      
+    <div className={!isModel ? "min-h-screen bg-gradient-to-br from-[#dff6ff] via-[#f8fbff] to-[#eef2ff] flex items-center justify-center px-6 py-20" : ""}>
       <motion.div
         initial={{ opacity: 0, y: 60, scale: 0.95 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         transition={{ duration: 0.6 }}
         className="relative bg-white/60 backdrop-blur-xl p-10 max-w-[420px] w-full flex flex-col items-center rounded-3xl shadow-2xl border border-white/40"
       >
-
         <div className="absolute -top-10 w-40 h-40 bg-blue-200 blur-3xl opacity-30 rounded-full"></div>
 
         <div className="flex items-center gap-3 mb-6 z-10">
@@ -61,27 +68,22 @@ const Auth = ({ isModel = false, onSuccess }: { isModel?: boolean, onSuccess?: (
           </p>
         </div>
 
-        {/* Description */}
         <p className="text-gray-600 text-sm text-center mt-4 mb-8 leading-relaxed z-10">
           Practice smarter with AI-powered interviews. Get instant feedback,
           improve answers, and boost confidence 🚀
         </p>
 
-        {/* Google Button */}
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
-           onClick={handleGoogleAuth}
+          onClick={handleGoogleAuth}
           className="w-full bg-black text-white rounded-xl px-6 py-3 flex justify-center gap-3 items-center shadow-lg hover:bg-gray-900 transition-all duration-300"
         >
           <FcGoogle size={24} />
           Continue with Google
         </motion.button>
 
-        <p className="text-xs text-emerald-400 mt-6 text-center">
-          By continuing, you agree to our Terms & Privacy Policy
-        </p>
-
+       
 
         {isModel && (
           <button
@@ -93,7 +95,6 @@ const Auth = ({ isModel = false, onSuccess }: { isModel?: boolean, onSuccess?: (
         )}
 
         <div className="absolute -top-10 w-40 h-40 bg-blue-200 blur-3xl opacity-30 rounded-full"></div>
-
       </motion.div>
     </div>
   );

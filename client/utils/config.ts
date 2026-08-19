@@ -13,4 +13,7 @@ export const API_ENDPOINTS={
 
     GET_ALL_INTERVIEWS:`${base_url}/api/resume/get-interview`,
     GET_PARTICULAR_INTERVIEW:`${base_url}/api/resume/getSpecific-interview`,
+
+    CREATE_PAYMENT_ORDER:`${base_url}/api/payment/createOrder`,
+    VERIFY_PAYMENT:`${base_url}/api/payment/verify`
 }

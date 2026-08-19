@@ -1,3 +1,4 @@
+// controller/auth.controller.js
 import { getAuthToken } from "../config/token.js";
 import User from "../model/auth.model.js";
 
@@ -7,6 +8,7 @@ export const googleAuth = async (req, res) => {
 
     if (!email || !name) {
       return res.status(400).json({
+        success: false,
         message: "Name and Email are required",
       });
     }
@@ -17,36 +19,44 @@ export const googleAuth = async (req, res) => {
       user = await User.create({
         name,
         email,
+        credits: 0, 
       });
     }
 
     const token = await getAuthToken(user._id);
 
-    res.cookie("token", token, {
-      httpOnly: true,
-      secure: true, // true in production
-      sameSite: "none",
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
-
+    // Send token in response body only (no cookie)
     return res.status(200).json({
+      success: true,
       message: "Sign In Successful",
-      user,
+      token,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        credits: user.credits || 0,
+      },
     });
   } catch (error) {
     console.log(error);
     return res.status(500).json({
+      success: false,
       message: "Server Error",
-      error,
     });
   }
 };
 
 export const logOut = async (req, res) => {
   try {
-    await res.clearCookie("token");
-    return res.status(200).json({ message: "Logout Successfully" });
+    // No cookie to clear, just return success
+    return res.status(200).json({ 
+      success: true,
+      message: "Logout Successfully" 
+    });
   } catch (error) {
-    return res.status(400).json({ message: "Server Error", error });
+    return res.status(400).json({ 
+      success: false,
+      message: "Server Error" 
+    });
   }
 };

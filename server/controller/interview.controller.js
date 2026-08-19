@@ -101,11 +101,11 @@ mode = mode.trim()
     if (!user) {
       return res.status(400).json({ message: "No User Found!" });
     }
-    // if (user.credits < 50) {
-    //   return res
-    //     .status(400)
-    //     .json({ message: "Not Enough credits !. Please Purchase Credits" });
-    // }
+    if (user.credits < 50) {
+      return res
+        .status(400)
+        .json({ message: "Not Enough credits !. Please Purchase Credits" });
+    }
 
     const projectText =
       Array.isArray(projects) && projects.length ? projects.join(", ") : "None";
@@ -171,7 +171,7 @@ Make questions based on the candidate’s role, experience,interviewMode, projec
         .json({ message: "Ai Does not returned any question" });
     }
 
-  // user.credits = user.credits - 50;
+  user.credits = user.credits - 50;
       await user.save();
 
     const interview = await Interview.create({
@@ -189,7 +189,7 @@ Make questions based on the candidate’s role, experience,interviewMode, projec
 
     res.status(201).json({
       interviewId: interview._id,
-      // creditsLeft: user.credits,
+      creditsLeft: user.credits,
       userName: user.name,
       questions: interview.questions,
     });

@@ -48,7 +48,7 @@ const features = [
 ];
 
 const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
-  let dispatch = useDispatch();
+  const dispatch = useDispatch();
   const userData = useSelector((state: any) => state.user.userData);
   const [role, setRole] = useState("");
   const [experience, setExperience] = useState("");
@@ -72,10 +72,18 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
       const formData = new FormData();
       formData.append("resume", resumeFile);
 
-      const res = await axios.post(API_ENDPOINTS.RESUME_ANALYSIS, formData, {
-        withCredentials: true,
-        headers: { "Content-Type": "multipart/form-data" },
-      });
+      const token = localStorage.getItem("token");
+
+      const res = await axios.post(
+        API_ENDPOINTS.RESUME_ANALYSIS, 
+        formData, 
+        {
+          headers: { 
+            "Content-Type": "multipart/form-data",
+            Authorization: `Bearer ${token}`
+          },
+        }
+      );
 
       const {
         role: extractedRole,
@@ -132,6 +140,8 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
 
   const handleStart = async () => {
     try {
+      const token = localStorage.getItem("token");
+      
       const res = await axios.post(
         `${API_ENDPOINTS.CREATE_INTERVIEW}`,
         {
@@ -143,27 +153,23 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
           resumeText,
         },
         {
-          withCredentials: true,
-        },
+          headers: {
+            Authorization: `Bearer ${token}`
+          }
+        }
       );
 
       console.log("res interviewdata-=-=--", res?.data);
 
-      // if (userData) {
-      //   dispatch(
-      //     setUserData({
-      //       ...userData,
-      //       credits: res.data.creditsLeft,
-      //     }),
-      //   );
-      // }
-
-      onStart(res?.data)
-    } catch (error) {}
+      onStart(res?.data);
+    } catch (error) {
+      console.error("Error creating interview:", error);
+      toast.error("Failed to create interview. Please try again.");
+    }
   };
 
   return (
-    <div className="relative  min-h-screen flex items-center justify-center overflow-hidden">
+    <div className="relative min-h-screen flex items-center justify-center overflow-hidden">
       <video
         autoPlay
         loop
@@ -181,32 +187,32 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
           initial={{ opacity: 0, scale: 0.96 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.5 }}
-          className="max-w-4xl w-full rounded-3xl shadow-2xl overflow-hidden flex flex-col lg:flex-row  backdrop-blur-sm"
+          className="max-w-4xl w-full rounded-3xl shadow-2xl overflow-hidden flex flex-col lg:flex-row backdrop-blur-sm"
         >
           <motion.div
             initial={{ x: -60, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
             transition={{ duration: 0.6, delay: 0.1 }}
-            className="w-full lg:w-2/5 p-4 flex flex-col justify-between relative overflow-hiddenbg-gradient-to-br from-[#dff6ff] via-[#f8fbff] to-[#eef2ff]"
+            className="w-full lg:w-2/5 p-4 flex flex-col justify-between relative overflow-hidden bg-gradient-to-br from-[#dff6ff] via-[#f8fbff] to-[#eef2ff]"
           >
             <div className="relative z-10">
               <div className="flex items-center gap-2 mb-12">
                 <div className="bg-white/10 p-2 rounded-xl backdrop-blur-sm">
                   <HiSparkles className="text-blue-300 text-xl" />
                 </div>
-                <span className="text-white text-sm font-semibold tracking-wide">
+                <span className="text-black text-sm font-semibold tracking-wide">
                   InterviewIQ.AI
                 </span>
               </div>
 
               <div className="mb-12">
-                <h2 className="text-white text-3xl font-bold leading-snug mb-3">
+                <h2 className="text-black text-3xl font-bold leading-snug mb-3">
                   Setup Your <br />
                   <span className="bg-gradient-to-r from-blue-400 to-purple-400 bg-clip-text text-transparent">
                     Dream Interview
                   </span>
                 </h2>
-                <p className="text-slate-300 text-sm leading-relaxed">
+                <p className="text-slate-800 text-sm leading-relaxed">
                   Configure your preferences and start practicing with
                   AI-powered interview simulations.
                 </p>
@@ -229,10 +235,10 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
                         <Icon className={`${f.iconColor} text-base`} />
                       </div>
                       <div>
-                        <p className="text-white text-sm font-semibold">
+                        <p className="text-black text-sm font-semibold">
                           {f.title}
                         </p>
-                        <p className="text-slate-400 text-xs">{f.desc}</p>
+                        <p className="text-slate-700 text-xs">{f.desc}</p>
                       </div>
                     </motion.div>
                   );
@@ -241,13 +247,12 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
             </div>
 
             <div className="relative z-10 mt-12 pt-6 border-t border-white/10">
-              <p className="text-slate-400 text-xs text-center">
+              <p className="text-slate-700 text-xs text-center">
                 Powered by advanced AI technology
               </p>
             </div>
           </motion.div>
 
-          {/* Right Panel */}
           <motion.div
             initial={{ x: 60, opacity: 0 }}
             animate={{ x: 0, opacity: 1 }}
@@ -265,7 +270,7 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
 
             <div className="flex flex-col gap-5">
               <div className="flex items-center gap-3 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200 focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-500/20 transition-all">
-                <FaBriefcase className="text-slate-400 text-sm group-focus-within:text-blue-500 transition" />
+                <FaBriefcase className="text-slate-400 text-sm" />
                 <input
                   type="text"
                   placeholder="e.g. Frontend Developer, Product Manager"
@@ -276,7 +281,7 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
               </div>
 
               <div className="flex items-center gap-3 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200 focus-within:border-purple-500 focus-within:ring-2 focus-within:ring-purple-500/20 transition-all">
-                <FaClock className="text-slate-400 text-sm group-focus-within:text-purple-500 transition" />
+                <FaClock className="text-slate-400 text-sm" />
                 <input
                   type="text"
                   placeholder="e.g. Fresher, 2 years, Senior (5+ years)"
@@ -287,7 +292,7 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
               </div>
 
               <div className="flex items-center gap-3 px-4 py-3 bg-slate-50 rounded-xl border border-slate-200 focus-within:border-orange-500 focus-within:ring-2 focus-within:ring-orange-500/20 transition-all">
-                <FaLayerGroup className="text-slate-400 text-sm group-focus-within:text-orange-500 transition" />
+                <FaLayerGroup className="text-slate-400 text-sm" />
                 <select
                   value={type}
                   onChange={(e) => setType(e.target.value)}
@@ -315,9 +320,7 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
 
                   <div className="text-center">
                     <p className="text-sm font-medium text-slate-700">
-                      {resumeFile ?
-                        resumeFile.name
-                      : "Click to upload your resume"}
+                      {resumeFile ? resumeFile.name : "Click to upload your resume"}
                     </p>
                     <p className="text-xs text-slate-400 mt-1">
                       PDF only • Max 5MB
@@ -348,7 +351,7 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
                     disabled={analyzing}
                     className="mt-4 w-full px-4 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white text-sm font-semibold shadow-md hover:shadow-lg transition-all disabled:opacity-70 disabled:cursor-not-allowed"
                   >
-                    {analyzing ?
+                    {analyzing ? (
                       <span className="flex items-center justify-center gap-2">
                         <svg
                           className="animate-spin h-4 w-4 text-white"
@@ -372,11 +375,14 @@ const Step1Setup = ({ onStart }: { onStart: (data: any) => void }) => {
                         </svg>
                         Analyzing Resume...
                       </span>
-                    : "Analyze Resume"}
+                    ) : (
+                      "Analyze Resume"
+                    )}
                   </motion.button>
                 )}
               </div>
             )}
+            
             {analyzingDone && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}

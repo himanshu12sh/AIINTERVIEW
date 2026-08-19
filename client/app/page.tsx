@@ -14,7 +14,7 @@ import FeaturesSection from "@/components/FeatureSection";
 import { FaSignal } from "react-icons/fa";
 import AdvancedSection from "@/components/AdvancedSection";
 import Footer from "@/components/Footer";
-import { useRouter } from "next/navigation"; // Changed from "next/router" to "next/navigation"
+import { useRouter } from "next/navigation"; 
 
 const advanced = [
   {
