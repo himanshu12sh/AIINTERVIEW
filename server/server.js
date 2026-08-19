@@ -56,7 +56,8 @@ app.use(
   cors({
     origin: [
       "https://ai-interview-by.netlify.app",
-      "http://localhost:3000"
+      "http://localhost:3000",
+      "https://aiinterview-ruby.vercel.app"
     ],
     credentials: true, // Can keep this if needed for other purposes
     methods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
